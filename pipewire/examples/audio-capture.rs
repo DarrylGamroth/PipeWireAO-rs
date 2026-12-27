@@ -117,18 +117,21 @@ pub fn main() -> Result<(), pw::Error> {
                 }
 
                 let data = &mut datas[0];
-                let n_channels = user_data.format.channels();
-                let n_samples = data.chunk().size() / (mem::size_of::<f32>() as u32);
+                let n_channels = user_data.format.channels() as usize;
+                let Ok(size) = usize::try_from(data.chunk().size()) else {
+                    return;
+                };
+                let n_samples = size / mem::size_of::<f32>();
 
-                if let Some(samples) = data.data() {
+                if let Some(samples) = data.data().and_then(|bytes| bytes.get(..size)) {
                     if user_data.cursor_move {
                         print!("\x1B[{}A", n_channels + 1);
                     }
                     println!("captured {} samples", n_samples / n_channels);
                     for c in 0..n_channels {
                         let mut max: f32 = 0.0;
-                        for n in (c..n_samples).step_by(n_channels as usize) {
-                            let start = n as usize * mem::size_of::<f32>();
+                        for n in (c..n_samples).step_by(n_channels) {
+                            let start = n * mem::size_of::<f32>();
                             let end = start + mem::size_of::<f32>();
                             let chan = &samples[start..end];
                             let f = f32::from_le_bytes(chan.try_into().unwrap());

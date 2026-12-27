@@ -11,25 +11,47 @@ The library targets retain the `pipewire`, `pipewire_sys`, `libspa`, and
 explicitly without rewriting imports:
 
 ```toml
-pipewire = { package = "pipewire-ao", version = "0.10" }
+pipewire = { package = "pipewire-ao", version = "0.12" }
 ```
 
 ## Requirements
 
-- Rust 1.80 or newer
-- PipeWireAO development files providing `libpipewire-ao-0.3` and
-  `libspa-ao-0.2` through pkg-config
+- Rust 1.100 or newer
+- PipeWireAO development files providing `libpipewire-ao-5.0` and
+  `libspa-ao-5.0` through pkg-config
 - Clang (see [bindgen requirements](https://rust-lang.github.io/rust-bindgen/requirements.html))
+
+[SDK CI](.github/workflows/sdk.yml) checks the AO fork against the Linux
+SDK 5 archive and a private core. The inherited GitLab pipeline targets the
+upstream distribution packages.
 
 The build probes only the AO pkg-config names and intentionally fails when only
 upstream PipeWire is installed. For an uninstalled sibling PipeWireAO build,
 run Cargo through its Meson development environment.
 
+## Registry and control on SDK 5
+
+Use `pipewire::constants::{CLIENT_NODE_FACTORY, LINK_FACTORY, SPA_NODE_FACTORY}`
+for factory lookup and `ObjectType` for interfaces. Typed binding negotiates the
+lower of the advertised version and the SDK version. The core and proxy
+`bound_properties` callbacks borrow the property dictionary for the duration
+of the callback. Copy values you retain.
+
+On nodes, ports and devices, `enum_params(seq, id, start, count, filter)`
+takes an optional borrowed POD filter. Pass `None` for all matching records.
+Use the returned `Result<i32, _>` to match parameter callbacks. The native
+transport can replace `seq`. A separate core sync fences the end of the batch.
+
+Handle the results of `subscribe_params`, `set_param` and `send_command`.
+They report submission. Actual completion requires an event or a readback.
+Node commands use `NodeCommand`. A device command takes a complete
+`CommandDevice` POD including any properties and requires a v4 binding.
+
 ## Independent buffer metadata
 
-Native PipeWireAO 4.x owns the layouts in `spa/buffer/meta.h`. Cargo's
+Native PipeWireAO 5.x owns the layouts in `spa/buffer/meta.h`. Cargo's
 bindgen build regenerates sys bindings and inline helper wrappers from those
-headers. The Rust 0.11 cohort requires native 4.x at build time. Retired
+headers. The Rust 0.12 cohort requires native 5.x at build time. Retired
 Acquisition, BufferProperties and AbsoluteTime metadata are unsupported.
 
 `Buffer::metadata_records(requirements)` validates all bounded descriptors and

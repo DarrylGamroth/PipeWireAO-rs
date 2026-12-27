@@ -450,10 +450,9 @@ impl<'de> PodDeserializer<'de> {
             .parse(input)
         })?;
 
-        let num_elems = if E::CanonicalType::SIZE != 0 {
-            (len - 8) / E::CanonicalType::SIZE
-        } else {
-            0
+        let num_elems = match E::CanonicalType::SIZE {
+            0 => 0,
+            size => (len - 8) / size,
         };
 
         Ok((
@@ -960,7 +959,7 @@ impl<'de, E: FixedSizedPod> ArrayPodDeserializer<'de, E> {
 
         // Deserialize remaining padding bytes.
         let bytes_read = self.deserialized * E::CanonicalType::SIZE;
-        let padding = if bytes_read % 8 == 0 {
+        let padding = if bytes_read.is_multiple_of(8) {
             0
         } else {
             8 - (bytes_read as usize % 8)

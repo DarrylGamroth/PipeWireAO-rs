@@ -15,7 +15,7 @@ stages:
 # Keep this in sync with "rust-version" in Cargo.toml and change the container
 # BASE_TAG below to trigger a container rebuld.
 # Used for installing older Rust and testing with it
-.msrv: &msrv '1.80'
+.msrv: &msrv '1.100'
 
 variables:
   FDO_UPSTREAM_REPO: 'pipewire/pipewire-rs'
@@ -32,7 +32,7 @@ include:
 .fedora:
   variables:
     # Update this tag when you want to trigger a rebuild
-    BASE_TAG: '2025-10-12.0'
+    BASE_TAG: '2026-12-27.0'
     FDO_DISTRIBUTION_VERSION: '42'
     # wget: required by install-rust.sh
     # openssl-devel, perl-FindBin: required to build cargo tools

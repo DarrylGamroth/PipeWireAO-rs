@@ -4,7 +4,7 @@ version.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 edition.workspace = true
-links = "pipewire-ao-0.3"
+links = "pipewire-ao-5.0"
 categories.workspace = true
 description = "Rust FFI bindings for PipeWireAO"
 license.workspace = true
@@ -19,7 +19,7 @@ bindgen = { workspace = true, features = ["runtime"] }
 system-deps.workspace = true
 
 [package.metadata.system-deps]
-libpipewire = { name = "libpipewire-ao-0.3", version = ">= 4.0, < 5.0" }
+libpipewire = { name = "libpipewire-ao-5.0", version = ">= 5.0, < 6.0" }
 
 [lib]
 name = "pipewire_sys"

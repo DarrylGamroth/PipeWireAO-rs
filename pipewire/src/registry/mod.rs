@@ -83,9 +83,12 @@ impl Registry {
         &self,
         object: &GlobalObject<P>,
     ) -> Result<T, Error> {
+        if object.type_ != T::type_() {
+            return Err(Error::WrongProxyType);
+        }
         let proxy = unsafe {
             let type_ = CString::new(object.type_.to_str()).unwrap();
-            let version = object.type_.client_version();
+            let version = object.bind_version();
 
             let proxy = spa::spa_interface_call_method!(
                 self.as_raw_ptr(),
@@ -318,6 +321,10 @@ impl GlobalObject<&spa::utils::dict::DictRef> {
 }
 
 impl<P: AsRef<spa::utils::dict::DictRef>> GlobalObject<P> {
+    fn bind_version(&self) -> u32 {
+        self.type_.client_version().min(self.version)
+    }
+
     pub fn to_owned(&self) -> GlobalObject<PropertiesBox> {
         GlobalObject {
             id: self.id,
@@ -335,6 +342,26 @@ impl<P: AsRef<spa::utils::dict::DictRef>> GlobalObject<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn binding_respects_announced_and_managed_versions() {
+        for (type_, version, expected) in [
+            (ObjectType::Node, 2, 2),
+            (ObjectType::Node, 4, 3),
+            (ObjectType::Device, 3, 3),
+            (ObjectType::Device, 4, 4),
+            (ObjectType::Device, 5, 4),
+        ] {
+            let global = GlobalObject::<PropertiesBox> {
+                id: 1,
+                permissions: PermissionFlags::empty(),
+                type_,
+                version,
+                props: None,
+            };
+            assert_eq!(global.bind_version(), expected);
+        }
+    }
+
     #[test]
     fn set_object_type() {
         assert_eq!(

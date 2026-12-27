@@ -1,0 +1,66 @@
+name: PipeWireAO SDK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install binding build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev pkg-config
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Install the PipeWireAO SDK
+        shell: bash
+        run: |
+          sdk="$RUNNER_TEMP/pipewireao-sdk"
+          archive="$RUNNER_TEMP/pipewireao-sdk.tar.gz"
+          curl --fail --location --retry 3 \
+            'https://github.com/DarrylGamroth/PipeWireAO_jll.jl/releases/download/PipeWireAO-v5.0.0%2B0/PipeWireAO.v5.0.0.x86_64-linux-gnu.tar.gz' \
+            --output "$archive"
+          echo "a6bfd4e3fef1029a02feaecdc6abc59adf8ab33bd6182ab2464034f283971319  $archive" | sha256sum --check
+          mkdir -p "$sdk"
+          tar -xzf "$archive" -C "$sdk"
+          mkdir -m 700 "$RUNNER_TEMP/pipewireao-runtime"
+          {
+            echo "PKG_CONFIG_PATH=$sdk/lib/pkgconfig"
+            echo "LD_LIBRARY_PATH=$sdk/lib"
+            echo "PIPEWIREAO_CONFIG_DIR=$sdk/share/pipewire-ao"
+            echo "PIPEWIREAO_MODULE_DIR=$sdk/lib/pipewire-ao-5.0"
+            echo "PIPEWIREAO_SPA_PLUGIN_DIR=$sdk/lib/spa-ao-5.0"
+            echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/pipewireao-runtime"
+          } >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Test Rust bindings and native layouts
+        run: cargo test --workspace --all-features
+      - name: Verify factories and bound properties on a private core
+        run: |
+          export PIPEWIREAO_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+          export PIPEWIREAO_TEST_REMOTE="$PIPEWIREAO_RUNTIME_DIR/pipewire-ao-0"
+          pipewire-ao > "$RUNNER_TEMP/core.log" 2>&1 &
+          daemon=$!
+          trap 'kill "$daemon" 2>/dev/null || true; wait "$daemon" || true' EXIT
+          for attempt in {1..100}; do
+            [ -S "$PIPEWIREAO_TEST_REMOTE" ] && break
+            sleep 0.05
+          done
+          if [ ! -S "$PIPEWIREAO_TEST_REMOTE" ]; then
+            cat "$RUNNER_TEMP/core.log"
+            exit 1
+          fi
+          cargo test --locked -p pipewire-ao --all-features --test sdk_registry -- --ignored --exact sdk_factories_and_bound_properties

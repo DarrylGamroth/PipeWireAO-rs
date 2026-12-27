@@ -6,12 +6,34 @@
 //! This module contains wrappers for [`pw_proxy`](pw_sys::pw_proxy) and related items.
 
 use libc::{c_char, c_void};
+use spa::utils::dict::DictRef;
 use std::fmt;
 use std::mem;
 use std::pin::Pin;
 use std::{ffi::CStr, ptr};
 
 use crate::{types::ObjectType, Error};
+
+// Native protocol replies use the encoded asynchronous token. A synchronous
+// implementation keeps the sequence supplied by the caller.
+pub(crate) fn param_sequence(
+    requested: i32,
+    result: i32,
+) -> Result<i32, spa::utils::result::Error> {
+    use spa::utils::result::{SpaResult, SpaSuccess};
+    Ok(match SpaResult::from_c(result).into_result()? {
+        SpaSuccess::Sync(_) => requested,
+        SpaSuccess::Async(sequence) => sequence.raw(),
+    })
+}
+
+#[test]
+fn enumeration_sequence_preserves_the_callback_token() {
+    let encoded = spa::utils::result::AsyncSeq::from_seq(27).raw();
+    assert_eq!(param_sequence(8, encoded), Ok(encoded));
+    assert_eq!(param_sequence(8, 0), Ok(8));
+    assert!(param_sequence(8, -libc::EIO).is_err());
+}
 
 /// A proxy to a remote object.
 ///
@@ -140,8 +162,11 @@ impl Drop for ProxyListener {
         spa::utils::hook::remove(*self.listener);
     }
 }
+type BoundProperties = dyn Fn(u32, Option<&DictRef>);
+
 #[derive(Default)]
 struct ListenerLocalCallbacks {
+    bound_properties: Option<Box<BoundProperties>>,
     destroy: Option<Box<dyn Fn()>>,
     bound: Option<Box<dyn Fn(u32)>>,
     removed: Option<Box<dyn Fn()>>,
@@ -296,6 +321,17 @@ impl<'a> ProxyListenerLocalBuilder<'a> {
         self
     }
 
+    /// Report the global ID and properties at bind time.
+    /// The optional dictionary is borrowed only for the callback.
+    #[must_use = "Call `.register()` to start receiving events"]
+    pub fn bound_properties<F>(mut self, callback: F) -> Self
+    where
+        F: Fn(u32, Option<&DictRef>) + 'static,
+    {
+        self.cbs.bound_properties = Some(Box::new(callback));
+        self
+    }
+
     /// Subscribe to events and register any provided callbacks.
     pub fn register(self) -> ProxyListener {
         unsafe extern "C" fn proxy_destroy(data: *mut c_void) {
@@ -329,9 +365,25 @@ impl<'a> ProxyListenerLocalBuilder<'a> {
             callbacks.error.as_ref().unwrap()(seq, res, message);
         }
 
+        unsafe extern "C" fn bound_properties(
+            data: *mut c_void,
+            global_id: u32,
+            props: *const spa_sys::spa_dict,
+        ) {
+            // The listener owns the callbacks. DictRef is transparent over spa_dict,
+            // and the core lends the dictionary only for this event.
+            let callbacks = &*data.cast::<ListenerLocalCallbacks>();
+            if let Some(callback) = &callbacks.bound_properties {
+                callback(global_id, props.cast::<DictRef>().as_ref());
+            }
+        }
+
         let e = unsafe {
             let mut e: Pin<Box<pw_sys::pw_proxy_events>> = Box::pin(mem::zeroed());
             e.version = pw_sys::PW_VERSION_PROXY_EVENTS;
+            if self.cbs.bound_properties.is_some() {
+                e.bound_props = Some(bound_properties);
+            }
 
             if self.cbs.destroy.is_some() {
                 e.destroy = Some(proxy_destroy);

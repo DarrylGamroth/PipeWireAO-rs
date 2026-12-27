@@ -20,7 +20,11 @@ use crate::{
     proxy::{Listener, Proxy, ProxyT},
     types::ObjectType,
 };
-use spa::{pod::Pod, spa_interface_call_method};
+use spa::{
+    pod::Pod,
+    spa_interface_call_method,
+    utils::result::{SpaResult, SpaSuccess},
+};
 
 /// A [proxy][Proxy] to a [node](self).
 #[derive(Debug)]
@@ -44,17 +48,23 @@ impl Node {
     ///
     /// # Permissions
     /// Requires [`X`](crate::permissions::PermissionFlags::X) permissions on the node.
-    // FIXME: Return result?
-    pub fn subscribe_params(&self, ids: &[spa::param::ParamType]) {
-        unsafe {
-            spa_interface_call_method!(
-                self.proxy.as_ptr(),
-                pw_sys::pw_node_methods,
-                subscribe_params,
-                ids.as_ptr() as *mut _,
-                ids.len().try_into().unwrap()
-            );
-        }
+    pub fn subscribe_params(
+        &self,
+        ids: &[spa::param::ParamType],
+    ) -> Result<SpaSuccess, spa::utils::result::Error> {
+        let Ok(count) = u32::try_from(ids.len()) else {
+            return SpaResult::from_c(-libc::EOVERFLOW).into_result();
+        };
+        // SAFETY: ParamType is transparent over a SPA id. The SDK reads the
+        // ids for this call only, despite its mutable C signature.
+        let result = unsafe {
+            pw_sys::pw_node_subscribe_params(
+                self.proxy.as_ptr().cast(),
+                ids.as_ptr().cast_mut().cast(),
+                count,
+            )
+        };
+        SpaResult::from_c(result).into_result()
     }
 
     /// Enumerate node parameters
@@ -70,23 +80,31 @@ impl Node {
     /// `id`: the parameter id to enum, or [`None`] to allow any id \
     /// `start`: the start index or 0 for the first param \
     /// `num`: the maximum number of params to retrieve ([`u32::MAX`] may be used to retrieve all params)
-    // FIXME: Add filter parameter
-    // FIXME: Return result?
-    pub fn enum_params(&self, seq: i32, id: Option<spa::param::ParamType>, start: u32, num: u32) {
+    /// `filter` optionally restricts matching parameters.
+    ///
+    /// Returns the exact sequence used by parameter callbacks. The native
+    /// protocol can replace the requested sequence with an asynchronous token.
+    pub fn enum_params(
+        &self,
+        seq: i32,
+        id: Option<spa::param::ParamType>,
+        start: u32,
+        num: u32,
+        filter: Option<&Pod>,
+    ) -> Result<i32, spa::utils::result::Error> {
         let id = id.map(|id| id.as_raw()).unwrap_or(crate::constants::ID_ANY);
-
-        unsafe {
-            spa_interface_call_method!(
-                self.proxy.as_ptr(),
-                pw_sys::pw_node_methods,
-                enum_params,
+        // SAFETY: the typed proxy and optional filter stay live for this call.
+        let result = unsafe {
+            pw_sys::pw_node_enum_params(
+                self.proxy.as_ptr().cast(),
                 seq,
                 id,
                 start,
                 num,
-                std::ptr::null()
-            );
-        }
+                filter.map_or(std::ptr::null(), |pod| pod.as_raw_ptr()),
+            )
+        };
+        crate::proxy::param_sequence(seq, result)
     }
 
     /// Set a parameter on the node.
@@ -94,17 +112,22 @@ impl Node {
     /// # Permissions
     /// Requires [`W`](crate::permissions::PermissionFlags::W) and
     /// [`X`](crate::permissions::PermissionFlags::X) permissions on the node.
-    pub fn set_param(&self, id: spa::param::ParamType, flags: u32, param: &Pod) {
-        unsafe {
-            spa_interface_call_method!(
-                self.proxy.as_ptr(),
-                pw_sys::pw_node_methods,
-                set_param,
+    pub fn set_param(
+        &self,
+        id: spa::param::ParamType,
+        flags: u32,
+        param: &Pod,
+    ) -> Result<SpaSuccess, spa::utils::result::Error> {
+        // SAFETY: the typed proxy and its input remain borrowed during submission.
+        let result = unsafe {
+            pw_sys::pw_node_set_param(
+                self.proxy.as_ptr().cast(),
                 id.as_raw(),
                 flags,
-                param.as_raw_ptr()
-            );
-        }
+                param.as_raw_ptr(),
+            )
+        };
+        SpaResult::from_c(result).into_result()
     }
 
     /// Send a command to the node.
@@ -112,15 +135,15 @@ impl Node {
     /// # Permissions
     /// Requires [`W`](crate::permissions::PermissionFlags::W) and
     /// [`X`](crate::permissions::PermissionFlags::X) permissions on the node.
-    pub fn send_command(&self, command: &spa::node::command::NodeCommand) {
-        unsafe {
-            spa_interface_call_method!(
-                self.proxy.as_ptr(),
-                pw_sys::pw_node_methods,
-                send_command,
-                command.as_raw_ptr()
-            );
-        }
+    pub fn send_command(
+        &self,
+        command: &spa::node::command::NodeCommand,
+    ) -> Result<SpaSuccess, spa::utils::result::Error> {
+        // SAFETY: the typed proxy and its input remain borrowed during submission.
+        let result = unsafe {
+            pw_sys::pw_node_send_command(self.proxy.as_ptr().cast(), command.as_raw_ptr())
+        };
+        SpaResult::from_c(result).into_result()
     }
 }
 

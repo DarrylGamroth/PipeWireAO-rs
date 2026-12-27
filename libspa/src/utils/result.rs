@@ -65,7 +65,7 @@ impl AsyncSeq {
 
 impl fmt::Debug for AsyncSeq {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "AsyncSeq seq: {} raw: {}", &self.seq(), &self.raw())
+        write!(f, "AsyncSeq seq: {} raw: {}", self.seq(), self.raw())
     }
 }
 

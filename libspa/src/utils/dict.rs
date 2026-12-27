@@ -429,11 +429,8 @@ mod tests {
         };
 
         let dict = DictRef(raw);
-        let iter = dict.iter_cstr();
-
         assert_eq!(0, dict.len());
-
-        iter.for_each(|_| panic!("Iterated over non-existing item"));
+        assert!(dict.iter_cstr().next().is_none());
     }
 
     #[test]

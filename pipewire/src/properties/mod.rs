@@ -189,7 +189,7 @@ mod tests {
         let props = properties! {
             "K0" => "V0"
         };
-        println!("{:?}", &props);
+        println!("{props:?}");
         let props_ref: &Properties = props.deref();
 
         assert_eq!(props_ref.dict().len(), 1);

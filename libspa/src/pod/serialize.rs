@@ -320,7 +320,11 @@ impl<O: Write + Seek> PodSerializer<O> {
         type_: u32,
         f: impl SerializeFn<O>,
     ) -> Result<SerializeSuccess<O>, GenError> {
-        let padding = if size % 8 == 0 { 0 } else { 8 - (size % 8) };
+        let padding = if size.is_multiple_of(8) {
+            0
+        } else {
+            8 - (size % 8)
+        };
         let written = self.gen(tuple((
             Self::header(size, type_),
             f,
@@ -471,7 +475,11 @@ impl<O: Write + Seek> PodSerializer<O> {
             self.gen(|out| v.serialize_body(out))?;
         }
 
-        let padding = if len % 8 == 0 { 0 } else { 8 - (len % 8) };
+        let padding = if len.is_multiple_of(8) {
+            0
+        } else {
+            8 - (len % 8)
+        };
 
         // Add padding to the pod.
         let pad_bytes = self.gen(PodSerializer::padding(padding))?;
@@ -551,7 +559,7 @@ impl<O: Write + Seek, P: FixedSizedPod> ArrayPodSerializer<O, P> {
 
         let bytes_written = self.written * P::CanonicalType::SIZE;
 
-        let padding = if bytes_written % 8 == 0 {
+        let padding = if bytes_written.is_multiple_of(8) {
             0
         } else {
             8 - (bytes_written as usize % 8)
