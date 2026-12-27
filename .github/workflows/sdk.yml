@@ -64,3 +64,4 @@ jobs:
             exit 1
           fi
           cargo test --locked -p pipewire-ao --all-features --test sdk_registry -- --ignored --exact sdk_factories_and_bound_properties
+          cargo test --locked -p pipewire-ao --all-features --test sdk_profiler -- --ignored
