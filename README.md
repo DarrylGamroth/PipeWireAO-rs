@@ -47,6 +47,25 @@ They report submission. Actual completion requires an event or a readback.
 Node commands use `NodeCommand`. A device command takes a complete
 `CommandDevice` POD including any properties and requires a v4 binding.
 
+## Profiling and local module lifetime
+
+Load `libpipewire-module-profiler` with `LocalModule::load` on the client
+context before connecting. Keep the module alive while binding the
+`ObjectType::Profiler` global as `pipewire::profiler::Profiler`. Use
+`profiler.add_listener_local().profile(callback).register()?`. Each callback
+borrows a SPA struct containing a batch of profiler objects. Copy any fields
+you need after it returns. Drop the listener to detach the callback, then
+drop the proxy to release the server subscription. The first subscription
+starts native collection, so enable this explicitly when diagnosing a graph.
+
+With `v1_1_0` or a later feature, `Stream::nsec()` reads the monotonic
+clock used by stream time reports. A clock reading and a report timestamp
+describe the age of the report. Capture timestamps have their own contract.
+
+`LocalModule::on_free` installs a one-shot notification for native retirement.
+The callback runs after the module's destroy hooks, with `is_loaded()` false.
+Dropping a live owner disarms its notification and unloads the module.
+
 ## Independent buffer metadata
 
 Native PipeWireAO 5.x owns the layouts in `spa/buffer/meta.h`. Cargo's

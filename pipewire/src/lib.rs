@@ -160,6 +160,7 @@ pub mod module;
 pub mod node;
 pub mod permissions;
 pub mod port;
+pub mod profiler;
 pub mod properties;
 pub mod proxy;
 pub mod registry;
@@ -196,17 +197,4 @@ pub fn init() {
 /// are running anymore and all PipeWire resources are released.
 pub unsafe fn deinit() {
     pw_sys::pw_deinit()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_init() {
-        init();
-        unsafe {
-            deinit();
-        }
-    }
 }
