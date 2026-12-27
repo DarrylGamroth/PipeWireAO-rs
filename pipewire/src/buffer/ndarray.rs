@@ -109,8 +109,8 @@ where
             return Err(Error::ChunkFlags);
         }
         (
-            chunk.offset() as usize,
-            chunk.size() as usize,
+            usize::try_from(chunk.offset()).map_err(|_| Error::ChunkLayout)?,
+            usize::try_from(chunk.size()).map_err(|_| Error::ChunkLayout)?,
             chunk.stride(),
         )
     };
@@ -151,7 +151,7 @@ where
     {
         let chunk = data.chunk_mut();
         *chunk.offset_mut() = 0;
-        *chunk.size_mut() = u32::try_from(byte_count).map_err(|_| Error::ChunkLayout)?;
+        *chunk.size_mut() = u64::try_from(byte_count).map_err(|_| Error::ChunkLayout)?;
         *chunk.stride_mut() = stride;
         chunk.set_flags(ChunkFlags::empty());
     }
@@ -173,7 +173,7 @@ fn validate_type<T: Element, S: AsRef<[u32]>>(format: &NdArrayFormat<S>) -> Resu
     Ok(())
 }
 
-fn stride<S: AsRef<[u32]>>(format: &NdArrayFormat<S>) -> Result<i32, Error> {
+fn stride<S: AsRef<[u32]>>(format: &NdArrayFormat<S>) -> Result<i64, Error> {
     let dimension = match format.layout() {
         NdArrayLayout::RowMajor => format.shape().last(),
         NdArrayLayout::ColumnMajor => format.shape().first(),
@@ -183,7 +183,7 @@ fn stride<S: AsRef<[u32]>>(format: &NdArrayFormat<S>) -> Result<i32, Error> {
     let bytes = (*dimension as usize)
         .checked_mul(format.element_type().size().ok_or(Error::ElementType)?)
         .ok_or(Error::ChunkLayout)?;
-    i32::try_from(bytes).map_err(|_| Error::ChunkLayout)
+    i64::try_from(bytes).map_err(|_| Error::ChunkLayout)
 }
 
 fn validate_alignment<T>(bytes: &[u8]) -> Result<(), Error> {
@@ -247,6 +247,17 @@ mod tests {
             )),
             Ok(12)
         );
+    }
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn packed_stride_beyond_four_gib() {
+        let wide = format(
+            ElementType::F32Le,
+            [1, (1 << 30) + 1],
+            NdArrayLayout::RowMajor,
+        );
+        assert_eq!(stride(&wide), Ok((1_i64 << 32) + 4));
     }
 
     #[test]

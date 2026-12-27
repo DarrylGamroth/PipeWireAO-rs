@@ -7,6 +7,7 @@
 
 use bitflags::bitflags;
 use libc::{c_char, c_void};
+use spa::utils::dict::DictRef;
 use std::{
     borrow::Cow,
     ffi::{CStr, CString},
@@ -132,7 +133,7 @@ impl Core {
     /// let link = core.create_object::<pw::link::Link>(
     ///     // The actual name for a link factory might be different for your system,
     ///     // you should probably obtain a factory from the registry.
-    ///     "link-factory",
+    ///     pw::constants::LINK_FACTORY,
     ///     &pw::properties! {
     ///         "link.output.port" => "1",
     ///         "link.input.port" => "2",
@@ -199,14 +200,18 @@ impl Core {
     }
 }
 
+type BoundProperties = dyn Fn(u32, u32, Option<&DictRef>);
+
 #[derive(Default)]
 struct ListenerLocalCallbacks {
+    bound_id: Option<Box<dyn Fn(u32, u32)>>,
+    bound_properties: Option<Box<BoundProperties>>,
     #[allow(clippy::type_complexity)]
     info: Option<Box<dyn Fn(&Info)>>,
     done: Option<Box<dyn Fn(u32, AsyncSeq)>>,
     #[allow(clippy::type_complexity)]
     error: Option<Box<dyn Fn(u32, i32, i32, &str)>>, // TODO: return a proper Error enum?
-                                                     // TODO: ping, remove_id, bound_id, add_mem, remove_mem
+                                                     // TODO: ping, remove_id, add_mem, remove_mem
 }
 
 /// A builder for registering core event callbacks.
@@ -344,6 +349,27 @@ impl<'a> ListenerLocalBuilder<'a> {
         self
     }
 
+    /// Report the local object ID and the global ID assigned by the core.
+    #[must_use = "Call `.register()` to start receiving events"]
+    pub fn bound_id<F>(mut self, callback: F) -> Self
+    where
+        F: Fn(u32, u32) + 'static,
+    {
+        self.cbs.bound_id = Some(Box::new(callback));
+        self
+    }
+
+    /// Report the local ID, global ID and properties at bind time.
+    /// The optional dictionary is borrowed only for the callback.
+    #[must_use = "Call `.register()` to start receiving events"]
+    pub fn bound_properties<F>(mut self, callback: F) -> Self
+    where
+        F: Fn(u32, u32, Option<&DictRef>) + 'static,
+    {
+        self.cbs.bound_properties = Some(Box::new(callback));
+        self
+    }
+
     /// Subscribe to events and register any provided callbacks.
     pub fn register(self) -> Listener {
         unsafe extern "C" fn core_events_info(
@@ -376,9 +402,36 @@ impl<'a> ListenerLocalBuilder<'a> {
             callbacks.error.as_ref().unwrap()(id, seq, res, &message);
         }
 
+        unsafe extern "C" fn bound_id(data: *mut c_void, id: u32, global_id: u32) {
+            let callbacks = &*data.cast::<ListenerLocalCallbacks>();
+            if let Some(callback) = &callbacks.bound_id {
+                callback(id, global_id);
+            }
+        }
+
+        unsafe extern "C" fn bound_properties(
+            data: *mut c_void,
+            id: u32,
+            global_id: u32,
+            props: *const spa_sys::spa_dict,
+        ) {
+            // The listener owns the callbacks. DictRef is transparent over spa_dict,
+            // and the core lends the dictionary only for this event.
+            let callbacks = &*data.cast::<ListenerLocalCallbacks>();
+            if let Some(callback) = &callbacks.bound_properties {
+                callback(id, global_id, props.cast::<DictRef>().as_ref());
+            }
+        }
+
         let e = unsafe {
             let mut e: Pin<Box<pw_sys::pw_core_events>> = Box::pin(mem::zeroed());
             e.version = pw_sys::PW_VERSION_CORE_EVENTS;
+            if self.cbs.bound_id.is_some() {
+                e.bound_id = Some(bound_id);
+            }
+            if self.cbs.bound_properties.is_some() {
+                e.bound_props = Some(bound_properties);
+            }
 
             if self.cbs.info.is_some() {
                 e.info = Some(core_events_info);

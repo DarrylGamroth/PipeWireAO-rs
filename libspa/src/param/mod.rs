@@ -66,6 +66,7 @@ impl BufferPageSizeHint {
 
 /// Different parameter types that can be queried
 #[derive(Copy, Clone, PartialEq, Eq)]
+#[repr(transparent)]
 pub struct ParamType(pub spa_sys::spa_param_type);
 
 #[allow(non_upper_case_globals)]

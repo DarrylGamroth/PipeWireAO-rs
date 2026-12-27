@@ -91,13 +91,13 @@ impl Data {
 
     pub fn data(&mut self) -> Option<&mut [u8]> {
         // FIXME: For safety, perhaps only return a non-mut slice when DataFlags::WRITABLE is not set?
-        if self.0.data.is_null() {
+        if self.0.data.is_null() || self.0.maxsize > isize::MAX as u64 {
             None
         } else {
             unsafe {
                 Some(std::slice::from_raw_parts_mut(
                     self.0.data as *mut u8,
-                    usize::try_from(self.0.maxsize).unwrap(),
+                    usize::try_from(self.0.maxsize).ok()?,
                 ))
             }
         }
@@ -150,27 +150,27 @@ impl Chunk {
         &self.0
     }
 
-    pub fn size(&self) -> u32 {
+    pub fn size(&self) -> u64 {
         self.0.size
     }
 
-    pub fn size_mut(&mut self) -> &mut u32 {
+    pub fn size_mut(&mut self) -> &mut u64 {
         &mut self.0.size
     }
 
-    pub fn offset(&self) -> u32 {
+    pub fn offset(&self) -> u64 {
         self.0.offset
     }
 
-    pub fn offset_mut(&mut self) -> &mut u32 {
+    pub fn offset_mut(&mut self) -> &mut u64 {
         &mut self.0.offset
     }
 
-    pub fn stride(&self) -> i32 {
+    pub fn stride(&self) -> i64 {
         self.0.stride
     }
 
-    pub fn stride_mut(&mut self) -> &mut i32 {
+    pub fn stride_mut(&mut self) -> &mut i64 {
         &mut self.0.stride
     }
 
@@ -211,6 +211,7 @@ mod tests {
             size: 0,
             stride: 0,
             flags: ChunkFlags::CORRUPTED.bits(),
+            reserved: 0,
         };
 
         chunk(&mut raw).set_flags(ChunkFlags::EMPTY);

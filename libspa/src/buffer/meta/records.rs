@@ -200,11 +200,12 @@ mod tests {
             timestamp_nsec: u64::MAX - 1,
             duration_nsec: u64::MAX,
         };
-        let raw = spa_sys::spa_meta {
+        let descriptor = |value: &mut spa_sys::spa_meta_reference_timestamp| spa_sys::spa_meta {
             type_: spa_sys::SPA_META_ReferenceTimestamp,
             size: 24,
-            data: std::ptr::from_mut(&mut timestamp).cast(),
+            data: std::ptr::from_mut(value).cast(),
         };
+        let raw = descriptor(&mut timestamp);
         let requirement = spa_sys::spa_meta_requirement {
             type_: raw.type_,
             size: raw.size,
@@ -227,13 +228,13 @@ mod tests {
         );
         assert!(unsafe { MetadataRecords::from_raw(&[], &[requirement]) }.is_err());
         timestamp.timestamp_nsec = u64::MAX;
+        let raws = [descriptor(&mut timestamp)];
         assert!(unsafe { MetadataRecords::from_raw(&raws, &[requirement]) }.is_err());
         timestamp = unsafe { std::mem::zeroed() };
+        let raws = [descriptor(&mut timestamp)];
         let records = unsafe { MetadataRecords::from_raw(&raws, &[]) }.unwrap();
         assert!(records.reference_timestamp().is_none());
         assert!(unsafe { MetadataRecords::from_raw(&raws, &[requirement]) }.is_err());
-        // Keep the payload observably live through the raw descriptor mutations.
-        assert_eq!(timestamp.clock, 0);
     }
 
     #[test]
