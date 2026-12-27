@@ -21,6 +21,10 @@ pipewire = { package = "pipewire-ao", version = "0.12" }
   `libspa-ao-5.0` through pkg-config
 - Clang (see [bindgen requirements](https://rust-lang.github.io/rust-bindgen/requirements.html))
 
+[SDK CI](.github/workflows/sdk.yml) checks the AO fork against the Linux
+SDK 5 archive and a private core. The inherited GitLab pipeline targets the
+upstream distribution packages.
+
 The build probes only the AO pkg-config names and intentionally fails when only
 upstream PipeWire is installed. For an uninstalled sibling PipeWireAO build,
 run Cargo through its Meson development environment.
